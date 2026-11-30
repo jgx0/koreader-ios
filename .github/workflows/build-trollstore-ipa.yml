@@ -13,6 +13,16 @@ on:
         required: false
         default: true
         type: boolean
+      apply_pr4_keyboard:
+        description: "Merge hezi/koreader-ios PR #4 (floating 'Hide keyboard' button)"
+        required: false
+        default: true
+        type: boolean
+      enable_jit:
+        description: "Enable LuaJIT JIT compiler under TrollStore/Dopamine (dynamic-codesigning)"
+        required: false
+        default: true
+        type: boolean
       enable_precompile:
         description: "Precompile .lua files to LuaJIT bytecode (faster cold boot on iPad mini 4 A8)"
         required: false
@@ -54,10 +64,22 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
 
+      - name: Cache KOReader native base build (cuts rebuilds from ~40m to ~3m)
+        uses: actions/cache@v4
+        with:
+          path: |
+            work/koreader-ios/base/build/arm64-apple-ios14.0
+            work/koreader-ios/base/thirdparty
+          key: ${{ runner.os }}-koreader-ios-base-jit-${{ inputs.enable_jit }}-v1
+          restore-keys: |
+            ${{ runner.os }}-koreader-ios-base-jit-${{ inputs.enable_jit }}-
+
       - name: Build TrollStore IPA with SimpleUI
         env:
           SIMPLEUI_VERSION: ${{ inputs.simpleui_version || '3.1.1' }}
           APPLY_PR12_FIXES: ${{ inputs.apply_pr12_fixes && '1' || '0' }}
+          APPLY_PR4_KEYBOARD: ${{ inputs.apply_pr4_keyboard && '1' || '0' }}
+          ENABLE_JIT: ${{ inputs.enable_jit && '1' || '0' }}
           ENABLE_PRECOMPILE: ${{ inputs.enable_precompile && '1' || '0' }}
           BUILD_CONFIGURATION: ${{ inputs.build_configuration || 'Release' }}
           BUNDLE_ID: ${{ inputs.bundle_id || 'rocks.koreader.ios' }}
