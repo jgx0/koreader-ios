@@ -1,0 +1,74 @@
+name: Build KOReader iOS 15 TrollStore IPA (with SimpleUI)
+
+on:
+  workflow_dispatch:
+    inputs:
+      simpleui_version:
+        description: "SimpleUI release tag from doctorhetfield-cmd/simpleui.koplugin"
+        required: false
+        default: "3.1.1"
+        type: string
+      apply_pr12_fixes:
+        description: "Merge hezi/koreader-ios PR #12 (edge-swipe touch freeze & iOS device fixes)"
+        required: false
+        default: true
+        type: boolean
+      enable_precompile:
+        description: "Precompile .lua files to LuaJIT bytecode (faster cold boot on iPad mini 4 A8)"
+        required: false
+        default: true
+        type: boolean
+      build_configuration:
+        description: "Xcode build configuration"
+        required: false
+        default: "Release"
+        type: choice
+        options:
+          - Release
+          - Debug
+      bundle_id:
+        description: "CFBundleIdentifier"
+        required: false
+        default: "rocks.koreader.ios"
+        type: string
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout build kit
+        uses: actions/checkout@v4
+
+      - name: Install Homebrew build prerequisites
+        run: |
+          brew update
+          brew install \
+            autoconf automake bash binutils cmake coreutils findutils \
+            gettext gnu-getopt libtool make meson nasm ninja pkgconf sdl3 \
+            util-linux xcodegen ldid
+
+      - name: Verify Xcode & iOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build TrollStore IPA with SimpleUI
+        env:
+          SIMPLEUI_VERSION: ${{ inputs.simpleui_version || '3.1.1' }}
+          APPLY_PR12_FIXES: ${{ inputs.apply_pr12_fixes && '1' || '0' }}
+          ENABLE_PRECOMPILE: ${{ inputs.enable_precompile && '1' || '0' }}
+          BUILD_CONFIGURATION: ${{ inputs.build_configuration || 'Release' }}
+          BUNDLE_ID: ${{ inputs.bundle_id || 'rocks.koreader.ios' }}
+          IOS_MIN_VERSION: "15.0"
+        run: |
+          chmod +x scripts/build-trollstore-ipa.sh
+          ./scripts/build-trollstore-ipa.sh
+
+      - name: Upload TrollStore IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KOReader-iOS15-TrollStore-SimpleUI-IPA
+          path: dist/*.ipa
+          retention-days: 30
