@@ -167,16 +167,6 @@ if "ko_ios_seed_user_dirs" not in text:
             freopen([logPath fileSystemRepresentation], "a", stderr);
             setvbuf(stdout, NULL, _IONBF, 0);
             setvbuf(stderr, NULL, _IONBF, 0);
-            NSString *logPath = [docs[0] stringByAppendingPathComponent:@"boot.log"];
-            freopen([logPath fileSystemRepresentation], "w", stdout);
-            freopen([logPath fileSystemRepresentation], "a", stderr);
-            setvbuf(stdout, NULL, _IONBF, 0);
-            setvbuf(stderr, NULL, _IONBF, 0);
-            NSString *logPath = [docs[0] stringByAppendingPathComponent:@"boot.log"];
-            freopen([logPath fileSystemRepresentation], "w", stdout);
-            freopen([logPath fileSystemRepresentation], "a", stderr);
-            setvbuf(stdout, NULL, _IONBF, 0);
-            setvbuf(stderr, NULL, _IONBF, 0);
             ko_ios_seed_user_dirs([koreaderDir fileSystemRepresentation],
                                   [docs[0] fileSystemRepresentation]);
             char dpi_buf[32];
