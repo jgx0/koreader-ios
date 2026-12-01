@@ -3,19 +3,6 @@
 # TrollStore / Dopamine-ready .ipa with SimpleUI pre-installed.
 #
 # Must be run on macOS with full Xcode installed (or via GitHub Actions macos-15).
-#
-# Environment overrides:
-#   KOREADER_IOS_REPO     (default: https://github.com/hezi/koreader-ios.git)
-#   KOREADER_IOS_REF      (default: master)
-#   SIMPLEUI_VERSION      (default: 3.1.1)
-#   APPLY_PR12_FIXES      (default: 1 — edge-swipe freeze & iOS device profile)
-#   APPLY_PR4_KEYBOARD    (default: 1 — floating 'Hide keyboard' button)
-#   ENABLE_JIT            (default: 1 — allow LuaJIT JIT under TrollStore/Dopamine)
-#   ENABLE_PRECOMPILE     (default: 1 — host LuaJIT bytecode precompilation)
-#   BUILD_CONFIGURATION   (default: Release)
-#   BUNDLE_ID             (default: rocks.koreader.ios)
-#   IOS_MIN_VERSION       (default: 15.0)
-#   OUT_DIR               (default: ./dist)
 
 set -euo pipefail
 
@@ -49,7 +36,6 @@ if ! xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
     exit 1
 fi
 
-# Ensure Homebrew GNU tools are ahead of macOS BSD tools on PATH
 if command -v brew >/dev/null 2>&1; then
     BREW_PREFIX="$(brew --prefix)"
     export PATH="${BREW_PREFIX}/opt/findutils/libexec/gnubin:${BREW_PREFIX}/opt/gnu-getopt/bin:${BREW_PREFIX}/opt/make/libexec/gnubin:${BREW_PREFIX}/opt/util-linux/bin:${PATH}"
@@ -71,7 +57,6 @@ cd "${SRC_DIR}"
 git config user.name "KOReader iOS Builder"
 git config user.email "builder@local"
 
-# Merge upstream PR #12 (edge-swipe touch freeze fix, iOS device profile, crash fixes)
 if [[ "${APPLY_PR12_FIXES}" == "1" ]]; then
     echo "==> [2/8] Applying upstream PR #12 (iOS touch-freeze & device fixes)"
     if git fetch origin pull/12/head:pr-12 2>/dev/null; then
@@ -82,7 +67,6 @@ if [[ "${APPLY_PR12_FIXES}" == "1" ]]; then
     fi
 fi
 
-# Merge upstream PR #4 (floating 'Hide keyboard' button for iOS/iPadOS modals)
 if [[ "${APPLY_PR4_KEYBOARD}" == "1" ]]; then
     echo "==> [3/8] Applying upstream PR #4 ('Hide keyboard' button)"
     if git fetch origin pull/4/head:pr-4 2>/dev/null; then
@@ -93,16 +77,14 @@ if [[ "${APPLY_PR4_KEYBOARD}" == "1" ]]; then
     fi
 fi
 
-echo "==> [4/8] Installing native iOS device helpers (brightness, battery, Retina DPI, writable SimpleUI seeding)"
+echo "==> [4/8] Installing native iOS helpers (brightness, battery, DPI, volume keys, idle timer, Inbox->Books, Jetsam GC, orientation lock)"
 
 cp "${HELPERS_SRC}" platform/ios/ios_device_helpers.m
 cp "${ENTITLEMENTS_PLIST}" platform/ios/KOReader.entitlements
 
 # 4a) Patch platform/ios/project.yml:
-#     - Add platform/ios/ios_device_helpers.m to sources
-#     - Bump IPHONEOS_DEPLOYMENT_TARGET & deploymentTarget to IOS_MIN_VERSION (15.0)
-#     - Set DEAD_CODE_STRIPPING: NO (keeps ko_ios_* FFI symbols in Release builds)
-#     - Set PRODUCT_BUNDLE_IDENTIFIER to BUNDLE_ID
+#     - Add ios_device_helpers.m + AVFoundation.framework + MediaPlayer.framework
+#     - Set IPHONEOS_DEPLOYMENT_TARGET to 15.0 + DEAD_CODE_STRIPPING: NO
 python3 - <<'PYEOF'
 import os
 import re
@@ -132,10 +114,19 @@ if "ios_device_helpers.m" not in text:
         1,
     )
 
+for fw in ("AVFoundation.framework", "MediaPlayer.framework"):
+    if fw not in text:
+        text = text.replace(
+            "      - sdk: UniformTypeIdentifiers.framework",
+            f"      - sdk: UniformTypeIdentifiers.framework\n      - sdk: {fw}",
+            1,
+        )
+
 p.write_text(text)
 PYEOF
 
-# 4b) Patch platform/ios/ios_loader.m to call ko_ios_seed_user_dirs() & set KO_DPI
+# 4b) Patch platform/ios/ios_loader.m to seed Books/plugins/fonts/patches, set KO_DPI,
+#     and pass any cold-launch Share Sheet book from Documents/Inbox -> Documents/Books into arg[1]
 python3 - <<'PYEOF'
 from pathlib import Path
 
@@ -145,7 +136,8 @@ text = p.read_text()
 if "ko_ios_seed_user_dirs" not in text:
     decl = (
         "extern void ko_ios_seed_user_dirs(const char *app_dir, const char *home_dir);\n"
-        "extern double ko_ios_get_screen_dpi(void);\n\n"
+        "extern double ko_ios_get_screen_dpi(void);\n"
+        "extern const char *ko_ios_pop_pending_open_file(void);\n\n"
     )
     text = text.replace("int main(int argc, char *argv[])", decl + "int main(int argc, char *argv[])", 1)
 
@@ -160,10 +152,21 @@ if "ko_ios_seed_user_dirs" not in text:
         seed_hook,
         1,
     )
+
+    open_hook = """        const char *pending_book = ko_ios_pop_pending_open_file();
+        if (pending_book && argc <= 1) {
+            lua_getglobal(L, "arg");
+            lua_pushstring(L, pending_book);
+            lua_rawseti(L, -2, 1);
+            lua_pop(L, 1);
+        }
+
+        retval = luaL_dofile(L, "reader.lua");"""
+    text = text.replace('        retval = luaL_dofile(L, "reader.lua");', open_hook, 1)
     p.write_text(text)
 PYEOF
 
-# 4c) Wire native iOS brightness & battery into frontend/device/sdl/powerd.lua
+# 4c) Wire native iOS brightness, battery, idle timer, and Jetsam memory-warning GC into powerd.lua
 python3 - <<'PYEOF'
 from pathlib import Path
 
@@ -180,6 +183,11 @@ if IS_IOS then
         void ko_ios_set_brightness(double level);
         int ko_ios_get_battery_capacity(void);
         int ko_ios_is_charging(void);
+        void ko_ios_set_idle_timer_disabled(int disabled);
+        int ko_ios_consume_memory_warning(void);
+        const char *ko_ios_pop_pending_open_file(void);
+        void ko_ios_set_orientation_lock(int mode);
+        void ko_ios_set_volume_keys_enabled(int enabled);
     ]])
 end
 """
@@ -200,7 +208,7 @@ end""",
     )
 
     text = text.replace(
-        "function SDLPowerD:setIntensityHW(intensity)\n    require(\"logger\").info(\"set brightness to\", intensity)\n    self.hw_intensity = intensity or self.hw_intensity\n    self:_decideFrontlightState()\nend",
+        'function SDLPowerD:setIntensityHW(intensity)\n    require("logger").info("set brightness to", intensity)\n    self.hw_intensity = intensity or self.hw_intensity\n    self:_decideFrontlightState()\nend',
         """function SDLPowerD:setIntensityHW(intensity)
     require("logger").info("set brightness to", intensity)
     self.hw_intensity = intensity or self.hw_intensity
@@ -216,6 +224,11 @@ end""",
         "function SDLPowerD:getCapacityHW()\n    local _, _, _, percent = SDL.getPowerInfo()",
         """function SDLPowerD:getCapacityHW()
     if IS_IOS then
+        local ok_mem, warnings = pcall(ffi.C.ko_ios_consume_memory_warning)
+        if ok_mem and warnings and warnings > 0 then
+            collectgarbage("collect")
+            collectgarbage("collect")
+        end
         local ok, pct = pcall(ffi.C.ko_ios_get_battery_capacity)
         if ok and pct then return pct end
     end
@@ -233,10 +246,43 @@ end""",
     local ok, charging = SDL.getPowerInfo()""",
         1,
     )
+
+    text = text.replace(
+        "function SDLPowerD:beforeSuspend()\n    -- Inhibit user input and emit the Suspend event.\n    self.device:_beforeSuspend()\nend",
+        """function SDLPowerD:beforeSuspend()
+    if IS_IOS then pcall(ffi.C.ko_ios_set_idle_timer_disabled, 0) end
+    -- Inhibit user input and emit the Suspend event.
+    self.device:_beforeSuspend()
+end""",
+        1,
+    )
+
+    text = text.replace(
+        "function SDLPowerD:afterResume()\n    self:invalidateCapacityCache()",
+        """function SDLPowerD:afterResume()
+    if IS_IOS then
+        pcall(ffi.C.ko_ios_set_idle_timer_disabled, 1)
+        local ok_mem, warnings = pcall(ffi.C.ko_ios_consume_memory_warning)
+        if ok_mem and warnings and warnings > 0 then
+            collectgarbage("collect")
+        end
+        local ok_open, path_ptr = pcall(ffi.C.ko_ios_pop_pending_open_file)
+        if ok_open and path_ptr ~= nil then
+            local book_path = ffi.string(path_ptr)
+            if book_path and book_path ~= "" then
+                local ReaderUI = require("apps/reader/readerui")
+                ReaderUI:showReader(book_path)
+            end
+        end
+    end
+    self:invalidateCapacityCache()""",
+        1,
+    )
     p.write_text(text)
 PYEOF
 
-# 4d) Enable native frontlight & battery on iOS device class (if PR #12 added local iOS)
+# 4d) Enable native frontlight, battery, default Documents/Books Home Folder,
+#     and orientation lock sync on iOS device class (from PR #12)
 python3 - <<'PYEOF'
 from pathlib import Path
 
@@ -244,7 +290,16 @@ p = Path("frontend/device/sdl/device.lua")
 text = p.read_text()
 
 if 'model = "iOS"' in text:
-    text = text.replace("    hasFrontlight = no,", "    hasFrontlight = yes,\n    hasBattery = yes,", 1)
+    text = text.replace(
+        "    hasFrontlight = no,",
+        "    hasFrontlight = yes,\n    hasBattery = yes,",
+        1,
+    )
+    text = text.replace(
+        '    if home and home ~= "" then\n        self.home_dir = home\n    end',
+        '    if home and home ~= "" then\n        local books = home .. "/Books"\n        local lfs = require("libs/libkoreader-lfs")\n        if lfs.attributes(books, "mode") == "directory" then\n            self.home_dir = books\n        else\n            self.home_dir = home\n        end\n    end',
+        1,
+    )
     p.write_text(text)
 PYEOF
 
@@ -283,7 +338,7 @@ if old in text:
     p.write_text(text.replace(old, new, 1))
 PYEOF
 
-# 4g) Generate platform/ios/Info.plist with valid dotted-numeric version
+# 4g) Generate platform/ios/Info.plist with valid dotted-numeric version + Local Network permissions
 SHORT_VER="2026.03.1"
 BUILD_NUM="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 sed \
@@ -297,6 +352,15 @@ sed \
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier ${BUNDLE_ID}" platform/ios/Info.plist
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${SHORT_VER}" platform/ios/Info.plist
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUM}" platform/ios/Info.plist
+
+# Add iOS 14+ Local Network & Bonjour keys so Calibre Wireless, LAN OPDS, and LAN sync servers work
+/usr/libexec/PlistBuddy -c "Delete :NSLocalNetworkUsageDescription" platform/ios/Info.plist 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'KOReader uses the local network to connect to Calibre Wireless Device, local OPDS libraries, and self-hosted sync servers.'" platform/ios/Info.plist
+/usr/libexec/PlistBuddy -c "Delete :NSBonjourServices" platform/ios/Info.plist 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :NSBonjourServices array" platform/ios/Info.plist
+/usr/libexec/PlistBuddy -c "Add :NSBonjourServices:0 string '_http._tcp'" platform/ios/Info.plist
+/usr/libexec/PlistBuddy -c "Add :NSBonjourServices:1 string '_https._tcp'" platform/ios/Info.plist
+/usr/libexec/PlistBuddy -c "Add :NSBonjourServices:2 string '_calibre._tcp'" platform/ios/Info.plist
 
 echo "==> [5/8] Building KOReader native libraries & Xcode project"
 ./platform/ios/check-prereqs.sh
@@ -348,8 +412,6 @@ if [[ -z "${SIMPLEUI_SRC}" || ! -f "${SIMPLEUI_SRC}/_meta.lua" ]]; then
     exit 1
 fi
 
-# Placed in app/bundled_plugins/ so ios_loader.m seeds it into writable Documents/plugins/
-# on first launch (enabling SimpleUI's built-in updater without duplicate plugin loading).
 DEST_PLUGIN="${APP_PATH}/app/bundled_plugins/simpleui.koplugin"
 mkdir -p "${APP_PATH}/app/bundled_plugins"
 rm -rf "${DEST_PLUGIN}"
