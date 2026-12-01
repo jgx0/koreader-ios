@@ -111,6 +111,9 @@ text = re.sub(r'(iOS:\s*")[^"]+(")', lambda m: f"{m.group(1)}{ios_min}{m.group(2
 text = re.sub(r'(IPHONEOS_DEPLOYMENT_TARGET:\s*")[^"]+(")', lambda m: f"{m.group(1)}{ios_min}{m.group(2)}", text)
 text = re.sub(r'(PRODUCT_BUNDLE_IDENTIFIER:\s*)\S+', lambda m: f"{m.group(1)}{bundle_id}", text)
 
+if "-Wl,-export_dynamic" not in text:
+    text = text.replace("          - -lSDL3", "          - -lSDL3\n          - -Wl,-export_dynamic", 1)
+
 if "DEAD_CODE_STRIPPING:" not in text:
     text = text.replace(
         "ENABLE_BITCODE: NO",
@@ -153,6 +156,11 @@ if "ko_ios_seed_user_dirs" not in text:
     text = text.replace("int main(int argc, char *argv[])", decl + "int main(int argc, char *argv[])", 1)
 
     seed_hook = """            setenv("KO_HOME", [docs[0] fileSystemRepresentation], 1);
+            NSString *logPath = [docs[0] stringByAppendingPathComponent:@"boot.log"];
+            freopen([logPath fileSystemRepresentation], "w", stdout);
+            freopen([logPath fileSystemRepresentation], "a", stderr);
+            setvbuf(stdout, NULL, _IONBF, 0);
+            setvbuf(stderr, NULL, _IONBF, 0);
             ko_ios_seed_user_dirs([koreaderDir fileSystemRepresentation],
                                   [docs[0] fileSystemRepresentation]);
             char dpi_buf[32];
@@ -396,7 +404,6 @@ xcodebuild \
     CODE_SIGNING_ALLOWED=NO \
     CODE_SIGNING_REQUIRED=NO \
     DEAD_CODE_STRIPPING=NO \
-    OTHER_LDFLAGS='$(inherited) -Wl,-export_dynamic' \
     build
 
 APP_PATH="${DERIVED_DATA}/Build/Products/${BUILD_CONFIGURATION}-iphoneos/KOReader.app"
