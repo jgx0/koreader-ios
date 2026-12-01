@@ -2,12 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <!-- Allows TrollStore / Dopamine JIT attachment & dynamic code signing
-         while keeping the standard app data container intact so Files app
-         and UIDocumentPicker folder bookmarks work cleanly on iOS 15.6.1. -->
     <key>get-task-allow</key>
-    <true/>
-    <key>dynamic-codesigning</key>
     <true/>
 </dict>
 </plist>

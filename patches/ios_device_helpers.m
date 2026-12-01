@@ -27,7 +27,7 @@
 
 static atomic_int g_memory_warnings = 0;
 static BOOL g_want_idle_disabled = YES;
-static BOOL g_volume_keys_enabled = YES;
+static BOOL g_volume_keys_enabled = NO;
 static NSString *g_home_dir = nil;
 static NSMutableArray<NSString *> *g_pending_open_files = nil;
 static char g_last_open_path[PATH_MAX];

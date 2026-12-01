@@ -188,6 +188,7 @@ if "ko_ios_seed_user_dirs" not in text:
 
         luaL_dostring(L, "if jit then jit.off(); jit.on = function() end end");
         luaL_dostring(L, "if jit then jit.off(); jit.on = function() end end");
+        luaL_dostring(L, "local _r = require; function require(m) io.write('[req] ' .. tostring(m) .. '\\n'); return _r(m) end");
         retval = luaL_dofile(L, "reader.lua");"""
     text = text.replace('        retval = luaL_dofile(L, "reader.lua");', open_hook, 1)
     p.write_text(text)
@@ -476,6 +477,13 @@ rm -f "${IPA_PATH}"
 
 echo "==> Verification:"
 file "${STAGE_IPA}/Payload/KOReader.app/KOReader"
+echo "==> Checking for iOS 16-18 weak-imported symbols:"
+for bin in "${STAGE_IPA}/Payload/KOReader.app/KOReader" "${STAGE_IPA}/Payload/KOReader.app/app/libs/"*.dylib; do
+    echo "--- $(basename "$bin") ---"
+    nm -m "$bin" 2>/dev/null | grep "weak external" | head -n 40 || true
+done
+echo "==> Symbolicating libluajit crash offsets:"
+atos -o "${STAGE_IPA}/Payload/KOReader.app/app/libs/libluajit.dylib" -l 0x0 0x427c8 0x3d818 0x31b20 0x6a74 || true
 nm -gU "${STAGE_IPA}/Payload/KOReader.app/KOReader" | grep -E "ko_ios_(get_safe_area_pixels|get_brightness|get_battery_capacity)"
 ls -lh "${IPA_PATH}"
 test -f "${STAGE_IPA}/Payload/KOReader.app/app/bundled_plugins/simpleui.koplugin/main.lua"

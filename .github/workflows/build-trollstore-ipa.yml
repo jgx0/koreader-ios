@@ -21,7 +21,7 @@ on:
       enable_jit:
         description: "Enable LuaJIT JIT compiler under TrollStore/Dopamine (dynamic-codesigning)"
         required: false
-        default: true
+        default: false
         type: boolean
       enable_precompile:
         description: "Precompile .lua files to LuaJIT bytecode (faster cold boot on iPad mini 4 A8)"
