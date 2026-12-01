@@ -46,7 +46,18 @@ SRC_DIR="${WORK_DIR}/koreader-ios"
 
 echo "==> [1/8] Cloning hezi/koreader-ios (${KOREADER_IOS_REF})"
 if [[ ! -d "${SRC_DIR}/.git" ]]; then
+    CACHED_BASE="${WORK_DIR}/_cached_base"
+    rm -rf "${CACHED_BASE}"
+    if [[ -d "${SRC_DIR}/base" ]]; then
+        mkdir -p "${CACHED_BASE}"
+        [[ -d "${SRC_DIR}/base/build" ]] && mv "${SRC_DIR}/base/build" "${CACHED_BASE}/build"
+        [[ -d "${SRC_DIR}/base/thirdparty" ]] && mv "${SRC_DIR}/base/thirdparty" "${CACHED_BASE}/thirdparty"
+    fi
+    rm -rf "${SRC_DIR}"
     git clone --recurse-submodules --branch "${KOREADER_IOS_REF}" "${KOREADER_IOS_REPO}" "${SRC_DIR}"
+    [[ -d "${CACHED_BASE}/build" ]] && mkdir -p "${SRC_DIR}/base/build" && rsync -a "${CACHED_BASE}/build/" "${SRC_DIR}/base/build/"
+    [[ -d "${CACHED_BASE}/thirdparty" ]] && mkdir -p "${SRC_DIR}/base/thirdparty" && rsync -a "${CACHED_BASE}/thirdparty/" "${SRC_DIR}/base/thirdparty/"
+    rm -rf "${CACHED_BASE}"
 else
     git -C "${SRC_DIR}" fetch origin "${KOREADER_IOS_REF}"
     git -C "${SRC_DIR}" checkout "${KOREADER_IOS_REF}"
