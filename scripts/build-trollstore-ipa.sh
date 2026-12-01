@@ -114,6 +114,12 @@ text = re.sub(r'(PRODUCT_BUNDLE_IDENTIFIER:\s*)\S+', lambda m: f"{m.group(1)}{bu
 if "-Wl,-export_dynamic" not in text:
     text = text.replace("          - -lSDL3", "          - -lSDL3\n          - -Wl,-export_dynamic", 1)
 
+if "-Wl,-export_dynamic" not in text:
+    text = text.replace("          - -lSDL3", "          - -lSDL3\n          - -Wl,-export_dynamic", 1)
+
+if "-Wl,-export_dynamic" not in text:
+    text = text.replace("          - -lSDL3", "          - -lSDL3\n          - -Wl,-export_dynamic", 1)
+
 if "DEAD_CODE_STRIPPING:" not in text:
     text = text.replace(
         "ENABLE_BITCODE: NO",
@@ -156,6 +162,16 @@ if "ko_ios_seed_user_dirs" not in text:
     text = text.replace("int main(int argc, char *argv[])", decl + "int main(int argc, char *argv[])", 1)
 
     seed_hook = """            setenv("KO_HOME", [docs[0] fileSystemRepresentation], 1);
+            NSString *logPath = [docs[0] stringByAppendingPathComponent:@"boot.log"];
+            freopen([logPath fileSystemRepresentation], "w", stdout);
+            freopen([logPath fileSystemRepresentation], "a", stderr);
+            setvbuf(stdout, NULL, _IONBF, 0);
+            setvbuf(stderr, NULL, _IONBF, 0);
+            NSString *logPath = [docs[0] stringByAppendingPathComponent:@"boot.log"];
+            freopen([logPath fileSystemRepresentation], "w", stdout);
+            freopen([logPath fileSystemRepresentation], "a", stderr);
+            setvbuf(stdout, NULL, _IONBF, 0);
+            setvbuf(stderr, NULL, _IONBF, 0);
             NSString *logPath = [docs[0] stringByAppendingPathComponent:@"boot.log"];
             freopen([logPath fileSystemRepresentation], "w", stdout);
             freopen([logPath fileSystemRepresentation], "a", stderr);
