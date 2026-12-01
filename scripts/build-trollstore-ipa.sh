@@ -123,7 +123,7 @@ if "-Wl,-export_dynamic" not in text:
 if "DEAD_CODE_STRIPPING:" not in text:
     text = text.replace(
         "ENABLE_BITCODE: NO",
-        "ENABLE_BITCODE: NO\n    DEAD_CODE_STRIPPING: NO",
+        "ENABLE_BITCODE: NO\n    DEAD_CODE_STRIPPING: NO\n    GCC_SYMBOLS_PRIVATE_EXTERN: NO\n    STRIP_INSTALLED_PRODUCT: NO\n    DEPLOYMENT_POSTPROCESSING: NO",
         1,
     )
 
@@ -410,6 +410,9 @@ xcodebuild \
     CODE_SIGNING_ALLOWED=NO \
     CODE_SIGNING_REQUIRED=NO \
     DEAD_CODE_STRIPPING=NO \
+    GCC_SYMBOLS_PRIVATE_EXTERN=NO \
+    STRIP_INSTALLED_PRODUCT=NO \
+    DEPLOYMENT_POSTPROCESSING=NO \
     build
 
 APP_PATH="${DERIVED_DATA}/Build/Products/${BUILD_CONFIGURATION}-iphoneos/KOReader.app"
@@ -471,6 +474,7 @@ rm -f "${IPA_PATH}"
 
 echo "==> Verification:"
 file "${STAGE_IPA}/Payload/KOReader.app/KOReader"
+nm -gU "${STAGE_IPA}/Payload/KOReader.app/KOReader" | grep -E "ko_ios_(get_safe_area_pixels|get_brightness|get_battery_capacity)"
 ls -lh "${IPA_PATH}"
 test -f "${STAGE_IPA}/Payload/KOReader.app/app/bundled_plugins/simpleui.koplugin/main.lua"
 test -f "${STAGE_IPA}/Payload/KOReader.app/app/bundled_plugins/simpleui.koplugin/_meta.lua"
