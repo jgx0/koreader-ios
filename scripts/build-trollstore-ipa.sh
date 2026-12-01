@@ -187,6 +187,7 @@ if "ko_ios_seed_user_dirs" not in text:
         }
 
         luaL_dostring(L, "if jit then jit.off(); jit.on = function() end end");
+        luaL_dostring(L, "if jit then jit.off(); jit.on = function() end end");
         retval = luaL_dofile(L, "reader.lua");"""
     text = text.replace('        retval = luaL_dofile(L, "reader.lua");', open_hook, 1)
     p.write_text(text)
