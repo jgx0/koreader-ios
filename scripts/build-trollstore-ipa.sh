@@ -390,6 +390,31 @@ sed \
 /usr/libexec/PlistBuddy -c "Add :NSBonjourServices:1 string '_https._tcp'" platform/ios/Info.plist
 /usr/libexec/PlistBuddy -c "Add :NSBonjourServices:2 string '_calibre._tcp'" platform/ios/Info.plist
 
+# 4h) Fix iOS 18.4+ weak external _strchrnul in libkoreader-monolibtic.dylib for iOS 15.6.1
+SHIM_C="${SRC_DIR}/platform/ios/strchrnul_shim.c"
+SHIM_O="${SRC_DIR}/base/build/arm64-apple-ios14.0/strchrnul_shim.o"
+mkdir -p "$(dirname "${SHIM_O}")"
+cat > "${SHIM_C}" <<'CEOF'
+#include <stddef.h>
+__attribute__((visibility("hidden")))
+char *strchrnul(const char *s, int c) {
+    unsigned char ch = (unsigned char)c;
+    while (*s && (unsigned char)*s != ch) s++;
+    return (char *)s;
+}
+CEOF
+IOS_SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+xcrun --sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot "${IOS_SDK_PATH}" -O2 -c "${SHIM_C}" -o "${SHIM_O}"
+if ! grep -q "strchrnul_shim.o" base/Makefile.defs; then
+    printf '\nifdef IOS\nLDFLAGS += %s\nendif\n' "${SHIM_O}" >> base/Makefile.defs
+fi
+# Force relink of ONLY libkoreader-monolibtic.dylib if cached copy still has weak _strchrnul
+MONO_DYLIB="${SRC_DIR}/base/build/arm64-apple-ios14.0/libs/libkoreader-monolibtic.dylib"
+if [[ -f "${MONO_DYLIB}" ]] && nm -m "${MONO_DYLIB}" 2>/dev/null | grep -q "weak external _strchrnul"; then
+    echo "    Relinking cached libkoreader-monolibtic.dylib with local strchrnul shim..."
+    rm -f "${MONO_DYLIB}"
+fi
+
 echo "==> [5/8] Building KOReader native libraries & Xcode project"
 ./platform/ios/check-prereqs.sh
 
@@ -481,6 +506,10 @@ echo "==> Checking for iOS 16-18 weak-imported symbols:"
 for bin in "${STAGE_IPA}/Payload/KOReader.app/KOReader" "${STAGE_IPA}/Payload/KOReader.app/app/libs/"*.dylib; do
     echo "--- $(basename "$bin") ---"
     nm -m "$bin" 2>/dev/null | grep "weak external" | head -n 40 || true
+    if [[ "$(basename "$bin")" == "libkoreader-monolibtic.dylib" ]] && nm -m "$bin" 2>/dev/null | grep -q "weak external _strchrnul"; then
+        echo "ERROR: libkoreader-monolibtic.dylib still has weak external _strchrnul!" >&2
+        exit 1
+    fi
 done
 echo "==> Symbolicating libluajit crash offsets:"
 atos -o "${STAGE_IPA}/Payload/KOReader.app/app/libs/libluajit.dylib" -l 0x0 0x427c8 0x3d818 0x31b20 0x6a74 || true
