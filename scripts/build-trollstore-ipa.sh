@@ -472,6 +472,20 @@ mkdir -p "${APP_PATH}/app/bundled_plugins"
 rm -rf "${DEST_PLUGIN}"
 cp -R "${SIMPLEUI_SRC}" "${DEST_PLUGIN}"
 
+# Remove any stray relocatable object/archive files that make TrollStore's `ldid -s` fail with error 175
+find "${APP_PATH}" -type f \( -name '*.o' -o -name '*.a' \) -print -delete
+# Also check every Mach-O inside KOReader.app and remove any MH_OBJECT ("object") files
+while IFS= read -r -d '' f; do
+    ft="$(file -b "$f" 2>/dev/null || true)"
+    if [[ "$ft" == *"Mach-O"* ]]; then
+        echo "  [Mach-O] ${f#${APP_PATH}/}: ${ft}"
+        if [[ "$ft" == *"object"* ]]; then
+            echo "  [REMOVE unsupported MH_OBJECT] ${f#${APP_PATH}/}"
+            rm -f "$f"
+        fi
+    fi
+done < <(find "${APP_PATH}" -type f -print0)
+
 echo "==> [8/8] Ad-hoc signing all Mach-O binaries with TrollStore entitlements & packaging IPA"
 while IFS= read -r -d '' lib; do
     if command -v ldid >/dev/null 2>&1; then
@@ -498,6 +512,10 @@ IPA_NAME="KOReader-iOS15-TrollStore-SimpleUI-${SIMPLEUI_VERSION}.ipa"
 IPA_PATH="${OUT_DIR}/${IPA_NAME}"
 rm -f "${IPA_PATH}"
 
+if command -v ldid >/dev/null 2>&1; then
+    echo "==> Pre-flight TrollStore ldid -s check:"
+    ldid -s "${STAGE_IPA}/Payload/KOReader.app"
+fi
 (cd "${STAGE_IPA}" && zip -qr "${IPA_PATH}" Payload)
 
 echo "==> Verification:"
