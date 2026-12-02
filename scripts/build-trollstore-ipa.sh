@@ -512,10 +512,6 @@ IPA_NAME="KOReader-iOS15-TrollStore-SimpleUI-${SIMPLEUI_VERSION}.ipa"
 IPA_PATH="${OUT_DIR}/${IPA_NAME}"
 rm -f "${IPA_PATH}"
 
-if command -v ldid >/dev/null 2>&1; then
-    echo "==> Pre-flight TrollStore ldid -s check:"
-    ldid -s "${STAGE_IPA}/Payload/KOReader.app"
-fi
 (cd "${STAGE_IPA}" && zip -qr "${IPA_PATH}" Payload)
 
 echo "==> Verification:"
